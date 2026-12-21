@@ -4,7 +4,7 @@ Sitio web estático (fan-made, sin ánimo de lucro) sobre **Roblox Demonology**,
 
 Incluye **todo lo del juego original** y una guía completa para runs de **Custom 4.04x** (0 evidencia):
 
-- 👻 **Ghosts** — los 27 fantasmas con su página auténtica del journal, evidencias (filtro interactivo como el del juego: ✓ encontrada / ✗ descartada), rasgos y *tells* para identificarlos en 4.04x.
+- 👻 **Ghosts** — los 27 fantasmas con su página auténtica del journal, evidencias (filtro interactivo como el del juego: ✓ encontrada / ✗ descartada), *tells* para identificarlos en 4.04x y opción de **tachar fantasmas** descartados (✕ en la lista o «Tachar fantasma» en la ficha; se guarda en `localStorage`).
 - 🧾 **Evidence** — los 8 tipos de evidencia y cómo detectarlos.
 - 🔦 **Equipment** — los 22 objetos (starter y comprables) con precio, nivel, usos y notas.
 - 🃏 **Perks** — las 7 cartas tarot con coste, nivel y efecto, más el loadout recomendado.

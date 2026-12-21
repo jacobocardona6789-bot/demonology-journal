@@ -29,7 +29,7 @@
   ];
 
   /* ---------------- persistencia ---------------- */
-  const LS_EV = "demo404x.evidence", LS_CL = "demo404x.checklist";
+  const LS_EV = "demo404x.evidence", LS_CL = "demo404x.checklist", LS_X = "demo404x.crossed";
   function loadJSON(k, fb) { try { const v = JSON.parse(localStorage.getItem(k)); return v && typeof v === "object" ? v : fb; } catch (e) { return fb; } }
   function saveJSON(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* almacenamiento no disponible */ } }
 
@@ -38,6 +38,7 @@
     ghost: null,
     query: "",
     evState: loadJSON(LS_EV, {}),
+    crossed: loadJSON(LS_X, {}),
     equip: null,
     clState: loadJSON(LS_CL, {}),
   };
@@ -212,6 +213,9 @@
     return true;
   }
 
+  function isCrossed(id) { return !!state.crossed[id]; }
+  function crossedCount() { return D.ghosts.filter(g => isCrossed(g.id)).length; }
+
   function ghostView() {
     const g = state.ghost && GHOST[state.ghost] ? GHOST[state.ghost] : null;
     return `
@@ -219,12 +223,15 @@
       <h2 class="page-title">Ghost Types</h2>
       <p class="page-sub">27 fantasmas · 3 evidencias cada uno</p>
       <div class="tracker">
-        <p class="hint">Marca la evidencia <b>encontrada</b> (✓) o <b>descartada</b> (✗). Clic para alternar.</p>
+        <p class="hint">Marca la evidencia <b>encontrada</b> (✓) o <b>descartada</b> (✗) y pulsa <b>✕</b> para <b>tachar</b> un fantasma descartado. Clic para alternar.</p>
         <div class="ev-tracker">${D.evidence.map(evBtn).join("")}</div>
       </div>
       <div class="list-tools">
         <span class="counter" id="ghost-count" aria-live="polite"></span>
-        <button type="button" class="mini-btn" data-action="clear-ev">Limpiar</button>
+        <span class="list-actions">
+          <button type="button" class="mini-btn" data-action="uncross-all" id="uncross-btn" hidden>Destachar</button>
+          <button type="button" class="mini-btn" data-action="clear-ev">Limpiar</button>
+        </span>
       </div>
       <input id="ghost-search" class="search" type="search" placeholder="Buscar fantasma…" value="${esc(state.query)}" autocomplete="off" aria-label="Buscar fantasma">
       <ul class="ghost-list" id="ghost-list"></ul>
@@ -244,6 +251,7 @@
         <li><b>2 clics</b> → evidencia <span style="color:#7c1214"><b>descartada ✗</b></span>: se eliminan los fantasmas que la tengan.</li>
         <li><b>3 clics</b> → vuelve a neutro.</li>
       </ul>
+      <p><b>Tachados:</b> pulsa el botón <b>✕</b> de un fantasma en la lista (o <b>«Tachar fantasma»</b> en su ficha) para tacharlo como descartado. Se queda al final de la lista, tachado, y deja de contar como candidato; pulsa <b>Destachar</b> para recuperarlo. Se guarda en este navegador.</p>
       <p>En <b>4.04x</b> no hay evidencia: déjalo todo en neutro y usa la lista de tells de cada fantasma (o la pestaña <a href="#/checklist">4.04x</a>).</p>
       <p><button type="button" class="btn btn-red" data-action="random-ghost">🎲 Sorpréndeme</button></p>
     </div>`;
@@ -253,10 +261,14 @@
     const idx = D.ghosts.findIndex(x => x.id === g.id);
     const prev = D.ghosts[(idx - 1 + D.ghosts.length) % D.ghosts.length];
     const next = D.ghosts[(idx + 1) % D.ghosts.length];
+    const crossed = isCrossed(g.id);
     return `
     <div class="ghost-head">
       <button type="button" class="icon-btn" data-ghost="${prev.id}" aria-label="Fantasma anterior">←</button>
-      <h2 class="ghost-title">${esc(g.name)}</h2>
+      <div class="ghost-title-wrap">
+        <h2 class="ghost-title ${crossed ? "crossed" : ""}">${esc(g.name)}</h2>
+        <button type="button" class="cross-toggle ${crossed ? "active" : ""}" data-cross="${g.id}" aria-pressed="${crossed}" title="${crossed ? "Destachar este fantasma" : "Tachar este fantasma como descartado"}">${crossed ? "↺ Destachar" : "✕ Tachar fantasma"}</button>
+      </div>
       <button type="button" class="icon-btn" data-ghost="${next.id}" aria-label="Fantasma siguiente">→</button>
     </div>
     <div class="ghost-grid">
@@ -287,26 +299,47 @@
     </details>`;
   }
 
+  function ghostRowHtml(g) {
+    const x = isCrossed(g.id);
+    const label = `${x ? "Destachar" : "Tachar"} ${g.name}`;
+    return `<li class="ghost-li ${x ? "crossed" : ""}">
+      <button type="button" class="ghost-row ${g.id === state.ghost ? "selected" : ""}" data-ghost="${g.id}">
+        <span class="gname">${esc(g.name)}</span>
+        <span class="ev-mini">${g.evidence.map(id => {
+          const e = EV[id]; const st = state.evState[id] || 0;
+          return `<img class="${st === 2 ? "ruled" : ""}" src="${e.img}" alt="${esc(e.short)}" title="${esc(e.name)}">`;
+        }).join("")}</span>
+      </button>
+      <button type="button" class="cross-btn ${x ? "active" : ""}" data-cross="${g.id}" aria-pressed="${x}" aria-label="${esc(label)}" title="${esc(label)}">✕</button>
+    </li>`;
+  }
+
   function renderGhostList() {
     const listEl = $("#ghost-list");
     if (!listEl) return;
     const prevScroll = listEl.scrollTop;
     const q = state.query.trim().toLowerCase();
-    const list = D.ghosts.filter(g => ghostMatches(g) && (!q || g.name.toLowerCase().includes(q)));
-    if (!list.length) {
+    const matching = D.ghosts.filter(g => ghostMatches(g) && (!q || g.name.toLowerCase().includes(q)));
+    const active = matching.filter(g => !isCrossed(g.id));
+    const crossed = matching.filter(g => isCrossed(g.id));
+    if (!matching.length) {
       listEl.innerHTML = `<li class="empty-list">Ningún fantasma coincide con esas evidencias. Revisa las marcas ✗ o pulsa <b>Limpiar</b>.</li>`;
     } else {
-      listEl.innerHTML = list.map(g => `
-        <li><button type="button" class="ghost-row ${g.id === state.ghost ? "selected" : ""}" data-ghost="${g.id}">
-          <span class="gname">${esc(g.name)}</span>
-          <span class="ev-mini">${g.evidence.map(id => {
-            const e = EV[id]; const st = state.evState[id] || 0;
-            return `<img class="${st === 2 ? "ruled" : ""}" src="${e.img}" alt="${esc(e.short)}" title="${esc(e.name)}">`;
-          }).join("")}</span>
-        </button></li>`).join("");
+      listEl.innerHTML = (!active.length
+        ? `<li class="empty-list">Todos los fantasmas que coinciden están tachados. Destacha alguno para recuperarlo como candidato.</li>`
+        : "") + active.map(ghostRowHtml).join("") + crossed.map(ghostRowHtml).join("");
     }
     const counter = $("#ghost-count");
-    if (counter) counter.textContent = `${list.length} / ${D.ghosts.length} candidatos`;
+    if (counter) {
+      const cx = crossedCount();
+      counter.textContent = `${active.length} / ${D.ghosts.length} candidatos` + (cx ? ` · ${cx} tachado${cx === 1 ? "" : "s"}` : "");
+    }
+    const uncrossBtn = $("#uncross-btn");
+    if (uncrossBtn) {
+      const cx = crossedCount();
+      uncrossBtn.hidden = !cx;
+      uncrossBtn.textContent = `Destachar (${cx})`;
+    }
     listEl.scrollTop = prevScroll;
   }
 
@@ -573,6 +606,26 @@
     syncEvUI();
   }
 
+  function toggleCross(id, fromDetail) {
+    if (!GHOST[id]) return;
+    if (state.crossed[id]) delete state.crossed[id]; else state.crossed[id] = true;
+    saveJSON(LS_X, state.crossed);
+    syncCrossUI(id, fromDetail);
+  }
+
+  function syncCrossUI(focusId, fromDetail) {
+    if (state.tab !== "ghosts") return;
+    renderGhostList();
+    if (state.ghost && GHOST[state.ghost]) {
+      const detail = $("#ghost-detail");
+      if (detail) detail.innerHTML = ghostDetail(GHOST[state.ghost]);
+    }
+    if (focusId) {
+      const again = $(fromDetail ? `#ghost-detail [data-cross="${focusId}"]` : `#ghost-list [data-cross="${focusId}"]`);
+      if (again) again.focus({ preventScroll: true });
+    }
+  }
+
   function syncEvUI() {
     $$(".ev-btn").forEach(b => {
       const st = state.evState[b.dataset.ev] || 0;
@@ -605,8 +658,9 @@
   document.addEventListener("keydown", e => { if (e.key === "Escape" && !lb.hidden) closeLightbox(); });
 
   document.addEventListener("click", e => {
-    const t = e.target.closest("[data-ghost],[data-ev],[data-equip],[data-zoom],[data-action]");
+    const t = e.target.closest("[data-ghost],[data-cross],[data-ev],[data-equip],[data-zoom],[data-action]");
     if (!t) return;
+    if (t.dataset.cross) { toggleCross(t.dataset.cross, !!t.closest("#ghost-detail")); return; }
     if (t.dataset.ghost) {
       const id = t.dataset.ghost;
       if (location.hash === `#/ghosts/${id}`) onRoute(); else location.hash = `#/ghosts/${id}`;
@@ -624,9 +678,17 @@
       state.evState = {};
       saveJSON(LS_EV, state.evState);
       syncEvUI();
+    } else if (act === "uncross-all") {
+      state.crossed = {};
+      saveJSON(LS_X, state.crossed);
+      syncCrossUI(null, false);
+      const clr = $('[data-action="clear-ev"]');
+      if (clr) clr.focus({ preventScroll: true });
     } else if (act === "random-ghost") {
-      const pool = D.ghosts.filter(ghostMatches);
-      const g = (pool.length ? pool : D.ghosts)[Math.floor(Math.random() * (pool.length ? pool.length : D.ghosts.length))];
+      let pool = D.ghosts.filter(g => ghostMatches(g) && !isCrossed(g.id));
+      if (!pool.length) pool = D.ghosts.filter(g => !isCrossed(g.id));
+      if (!pool.length) pool = D.ghosts;
+      const g = pool[Math.floor(Math.random() * pool.length)];
       location.hash = `#/ghosts/${g.id}`;
     } else if (act === "reset-checklist") {
       state.clState = {};
